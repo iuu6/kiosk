@@ -75,7 +75,20 @@ jobs:
           sudo apt-get install -y libarchive-tools
 
       - name: Build
-        run: ${{ matrix.command }}
+        shell: bash
+        run: |
+          set -o pipefail
+          ${{ matrix.command }} 2>&1 | tee build.log
+
+      - name: Build failure details
+        if: failure()
+        shell: bash
+        run: |
+          echo "::group::build.log tail"
+          tail -n 120 build.log || true
+          echo "::endgroup::"
+          summary="$(tail -n 40 build.log 2>/dev/null | tr '\n' ' ' | cut -c1-1200)"
+          echo "::error title=Build failed (${matrix.name})::${summary}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

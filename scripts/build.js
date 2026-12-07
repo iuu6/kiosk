@@ -186,24 +186,25 @@ try {
   if (dryRun) {
     console.log('[build] dry-run：配置已生成，未调用 electron-builder');
   } else {
-    const bin = path.join(
-      root,
-      'node_modules',
-      '.bin',
-      process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'
-    );
-    if (!fs.existsSync(bin)) {
+    // 直接调用 electron-builder 的 CLI 入口，避免 Windows 上 .cmd/.exe shim
+    // 的平台差异；Node 由 CI 的 setup-node 或本机环境提供。
+    const cli = path.join(root, 'node_modules', 'electron-builder', 'cli.js');
+    if (!fs.existsSync(cli)) {
       console.error('[build] 找不到 electron-builder，请先运行 bun install');
       exitCode = 1;
     } else {
-      const result = spawnSync(bin, ['--config', tempConfig, ...forwarded], {
+      const nodeBin = process.env.KIOSK_NODE_BIN || 'node';
+      const result = spawnSync(nodeBin, [cli, '--config', tempConfig, ...forwarded], {
         cwd: root,
         stdio: 'inherit',
-        env: process.env,
-        shell: process.platform === 'win32'
+        env: process.env
       });
       if (result.error) {
-        console.error('[build] 调用 electron-builder 失败:', result.error.message);
+        if (result.error.code === 'ENOENT') {
+          console.error('[build] 找不到 Node，请安装 Node ≥18 或设置 KIOSK_NODE_BIN');
+        } else {
+          console.error('[build] 调用 electron-builder 失败:', result.error.message);
+        }
         exitCode = 1;
       } else {
         exitCode = result.status === null ? 1 : result.status;

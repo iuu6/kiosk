@@ -3,12 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "description": "展台管理面板：Electron kiosk 壳 + 本地管理窗口（隐藏手势 + PIN + 状态 / 网络 / 电源）",
-  "author": "iuu6",
+  "author": {
+    "name": "iuu6",
+    "email": "iuu6@duck.com"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/iuu6/kiosk.git"
   },
+  "desktopName": "kiosk-admin",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron . --safe-mode",
@@ -49,7 +53,8 @@
         "deb"
       ],
       "category": "Utility",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "syncDesktopName": true
     },
     "win": {
       "target": [

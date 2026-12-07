@@ -195,6 +195,8 @@ bun run dist:win
 
 ### 构建命令
 
+构建机需要 Node ≥ 18（`electron-builder` CLI）；日常运行仍然可以用 Bun。
+
 ```bash
 bun run dist:linux    # AppImage + deb（Linux 上执行）
 bun run dist:win      # NSIS 安装包（建议 Windows 上执行）
