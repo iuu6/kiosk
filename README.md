@@ -197,6 +197,8 @@ bun run dist:win
 
 构建机需要 Node ≥ 18（`electron-builder` CLI）；日常运行仍然可以用 Bun。
 
+> NixOS 本地构建 deb 时，electron-builder 下载的 `fpm` 是 FHS 二进制，可能报 `fpm ... ENOENT`。建议在 Ubuntu/Debian 或 GitHub Actions 中构建 deb；AppImage 可在本地正常生成。
+
 ```bash
 bun run dist:linux    # AppImage + deb（Linux 上执行）
 bun run dist:win      # NSIS 安装包（建议 Windows 上执行）
