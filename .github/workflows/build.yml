@@ -52,7 +52,7 @@ jobs:
     env:
       # 不在 CI 中做代码签名；正式发布可改为注入证书 secrets。
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      KIOSK_BUILD_PROFILE: ${{ inputs.profile }}
+      KIOSK_BUILD_PROFILE: ${{ github.event.inputs.profile || '' }}
     steps:
       - uses: actions/checkout@v4
 
