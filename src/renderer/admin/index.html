@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>展台维护面板</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <!-- 锁屏 -->
+  <section class="lock-screen" id="lockScreen">
+    <div class="lock-card">
+      <div class="lock-emblem" aria-hidden="true">
+        <span class="brand-letter">K</span>
+        <img class="brand-logo hidden" data-brand-logo alt="">
+      </div>
+      <p class="eyebrow">KIOSK CONTROL</p>
+      <h1 data-brand-name>展台维护</h1>
+      <p class="lock-sub">输入 6 位维护 PIN 以继续</p>
+
+      <div class="pin-dots" id="pinDots" aria-label="PIN 输入">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <p class="lock-message" id="lockMessage">连续错误 5 次将锁定 10 分钟</p>
+
+      <div class="keypad" id="keypad">
+        <button type="button" data-key="1">1</button>
+        <button type="button" data-key="2">2</button>
+        <button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button>
+        <button type="button" data-key="5">5</button>
+        <button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button>
+        <button type="button" data-key="8">8</button>
+        <button type="button" data-key="9">9</button>
+        <button type="button" data-key="clear" class="key-ghost">清空</button>
+        <button type="button" data-key="0">0</button>
+        <button type="button" data-key="back" class="key-ghost">删除</button>
+      </div>
+
+      <button type="button" class="link-btn" id="lockCancel">返回展台</button>
+      <p class="lock-foot">安全会话 · 5 分钟无操作自动退出</p>
+    </div>
+  </section>
+
+  <!-- 主面板 -->
+  <section class="panel hidden" id="panel">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <span class="brand-letter">K</span>
+          <img class="brand-logo hidden" data-brand-logo alt="">
+        </div>
+        <div class="sidebar-copy">
+          <strong data-brand-name>展台维护</strong>
+          <span class="muted" id="platformLine">—</span>
+        </div>
+      </div>
+
+      <p class="nav-label">控制台</p>
+      <nav class="nav" id="nav">
+        <button type="button" class="nav-item active" data-tab="status">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12h4l2.5-7 5 14L17 12h4"/>
+          </svg>
+          <span>状态</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="server">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2"/>
+            <path d="M8 20h8M12 16v4"/>
+          </svg>
+          <span>页面</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="network">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/>
+          </svg>
+          <span>网络</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="power">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v9"/>
+            <path d="M6.6 7.2a8 8 0 1 0 10.8 0"/>
+          </svg>
+          <span>电源</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="system">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9"/>
+            <circle cx="14.5" cy="7" r="2.2"/>
+            <circle cx="8" cy="17" r="2.2"/>
+          </svg>
+          <span>系统</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="security">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l7 3v5.5c0 4.6-3 8-7 9.5-4-1.5-7-4.9-7-9.5V6l7-3z"/>
+            <path d="M9.5 12l1.8 1.8L15 10"/>
+          </svg>
+          <span>安全</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="session" id="sessionBadge">会话 05:00</div>
+        <button type="button" class="ghost wide" id="backToKiosk">返回展台</button>
+        <button type="button" class="ghost wide ghost-danger" id="quitAppBtn">退出应用</button>
+        <p class="sidebar-note">所有操作均写入本地审计日志</p>
+      </div>
+    </aside>
+
+    <main class="content">
+      <header class="content-head">
+        <div class="head-copy">
+          <p class="eyebrow" id="tabEyebrow">OVERVIEW</p>
+          <h2 id="tabTitle">状态</h2>
+          <p class="muted small" id="tabSub">服务器与本机运行状况</p>
+        </div>
+        <div class="head-actions">
+          <span class="pill" id="modePill">标准模式</span>
+          <button type="button" class="icon-btn" id="refreshBtn" title="刷新" aria-label="刷新">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2.3 5.7"/>
+              <path d="M20 4v7h-7"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="banner warn hidden" id="defaultPinBanner">
+        <span class="banner-dot" aria-hidden="true"></span>
+        <span>仍在使用默认 PIN（246810），请到「安全」页尽快修改。</span>
+      </div>
+
+      <div class="banner is-danger hidden" id="rollbackBanner">
+        <span class="banner-dot" aria-hidden="true"></span>
+        <div class="banner-body">
+          <strong>网络变更待确认</strong>
+          <p class="small" id="rollbackText">—</p>
+        </div>
+        <div class="banner-actions">
+          <button type="button" class="ghost small-btn" id="rollbackBtn">立即恢复</button>
+          <button type="button" class="primary small-btn" id="confirmNetworkBtn">确认保留</button>
+        </div>
+      </div>
+
+      <div class="toast hidden" id="toast" role="status"></div>
+
+      <!-- 状态 -->
+      <section class="page" data-page="status">
+        <div class="grid status-top">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon accent" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="13" rx="2"/>
+                    <path d="M7 21h10M12 17v4"/>
+                  </svg>
+                </span>
+                <h3>展台服务器</h3>
+              </div>
+              <span class="pill" id="reachPill">检测中</span>
+            </div>
+            <p class="server-url mono" id="statusServerUrl">—</p>
+            <p class="muted small" id="statusReachDetail">—</p>
+            <div class="meta-row">
+              <span>当前页面</span><strong id="statusView">—</strong>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/>
+                  </svg>
+                </span>
+                <h3>本机网络</h3>
+              </div>
+              <span class="pill" id="statusNetMode">—</span>
+            </div>
+            <div class="kv">
+              <div class="kv-row"><span>IP 地址</span><strong id="statusIp">—</strong></div>
+              <div class="kv-row"><span>网关</span><strong id="statusGateway">—</strong></div>
+              <div class="kv-row"><span>DNS</span><strong id="statusDns">—</strong></div>
+              <div class="kv-row"><span>主机名</span><strong id="statusHost">—</strong></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="grid two">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </span>
+                <h3>运行环境</h3>
+              </div>
+            </div>
+            <div class="kv">
+              <div class="kv-row"><span>系统</span><strong id="statusPlatform">—</strong></div>
+              <div class="kv-row"><span>版本</span><strong id="statusVersions">—</strong></div>
+              <div class="kv-row"><span>系统运行时长</span><strong id="statusUptime">—</strong></div>
+              <div class="kv-row"><span>配置目录</span><strong id="statusDataDir" title="">—</strong></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 7v5l3 2"/>
+                  </svg>
+                </span>
+                <h3>最近一次操作</h3>
+              </div>
+            </div>
+            <p class="last-op" id="statusLastOp">—</p>
+            <p class="muted small" id="statusLastOpTime">—</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 页面 -->
+      <section class="page hidden" data-page="server">
+        <article class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon accent" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/>
+                  <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>
+                </svg>
+              </span>
+              <h3>切换服务器地址</h3>
+            </div>
+          </div>
+          <p class="muted small">展台公共页将加载此地址，仅支持 http:// 或 https://。</p>
+          <div class="field">
+            <label for="serverUrlInput">服务器地址</label>
+            <input id="serverUrlInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://10.48.120.56:30001/">
+          </div>
+          <div class="inline-actions">
+            <button type="button" class="ghost" id="testServerBtn">测试连接</button>
+            <button type="button" class="primary" id="saveServerBtn">保存并加载</button>
+            <button type="button" class="ghost" id="resetServerBtn">恢复时钟页</button>
+          </div>
+          <p class="hint" id="testResult"></p>
+        </article>
+      </section>
+
+      <!-- 网络 -->
+      <section class="page hidden" data-page="network">
+        <article class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M2 9a15 15 0 0 1 20 0"/>
+                  <circle cx="12" cy="19" r="1"/>
+                </svg>
+              </span>
+              <h3>本机网络</h3>
+            </div>
+            <span class="pill" id="networkInfoPill">读取中</span>
+          </div>
+          <p class="muted small" id="networkSummary">—</p>
+
+          <div class="segmented" id="networkMode">
+            <button type="button" data-mode="dhcp" class="active">自动获取（DHCP）</button>
+            <button type="button" data-mode="static">静态 IP</button>
+          </div>
+
+          <div class="grid form-grid" id="staticFields">
+            <div class="field">
+              <label for="netIp">IP 地址</label>
+              <input id="netIp" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.50">
+            </div>
+            <div class="field">
+              <label for="netPrefix">前缀长度</label>
+              <input id="netPrefix" type="text" inputmode="none" maxlength="2" autocomplete="off" value="24">
+            </div>
+            <div class="field">
+              <label for="netGateway">网关</label>
+              <input id="netGateway" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.1">
+            </div>
+            <div class="field">
+              <label for="netDns1">DNS1（可选）</label>
+              <input id="netDns1" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.1">
+            </div>
+            <div class="field">
+              <label for="netDns2">DNS2（可选）</label>
+              <input id="netDns2" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="223.5.5.5">
+            </div>
+          </div>
+
+          <div class="notice">
+            <span class="notice-dot" aria-hidden="true"></span>
+            60 秒内未确认将自动恢复原配置。
+          </div>
+
+          <button type="button" class="primary" id="applyNetworkBtn">应用网络配置</button>
+        </article>
+      </section>
+
+      <!-- 电源 -->
+      <section class="page hidden" data-page="power">
+        <div class="grid two">
+          <article class="card danger-card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon is-danger" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v9"/>
+                    <path d="M6.6 7.2a8 8 0 1 0 10.8 0"/>
+                  </svg>
+                </span>
+                <h3>重启展台</h3>
+              </div>
+            </div>
+            <p class="muted small">重启设备以恢复系统状态，当前未保存的内容会丢失。</p>
+            <button type="button" class="danger wide" id="rebootBtn">重启设备</button>
+          </article>
+
+          <article class="card danger-card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon is-danger" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3v9"/>
+                    <path d="M8 6.5A7 7 0 1 0 16 6.5"/>
+                  </svg>
+                </span>
+                <h3>关闭展台</h3>
+              </div>
+            </div>
+            <p class="muted small">关机后需要现场人员手动开机，请谨慎操作。</p>
+            <button type="button" class="danger wide" id="shutdownBtn">关闭设备</button>
+          </article>
+        </div>
+      </section>
+
+      <!-- 系统 -->
+      <section class="page hidden" data-page="system">
+        <article class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <span class="card-icon accent" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 7h9M17 7h3M4 17h3M11 17h9"/>
+                  <circle cx="14.5" cy="7" r="2.2"/>
+                  <circle cx="8" cy="17" r="2.2"/>
+                </svg>
+              </span>
+              <h3>屏幕边缘手势</h3>
+            </div>
+            <span class="pill" id="edgeSwipePill">读取中</span>
+          </div>
+          <p class="muted small">关闭 Windows 边缘滑动面板（右侧通知中心、左侧任务视图等）。策略写入 HKLM，对所有用户生效。</p>
+          <div class="notice">
+            <span class="notice-dot" aria-hidden="true"></span>
+            仅 Windows 可用；需要管理员权限，重启或重新登录后生效。
+          </div>
+          <div class="inline-actions">
+            <button type="button" class="primary" id="edgeSwipeDisableBtn">禁用边缘手势</button>
+            <button type="button" class="ghost" id="edgeSwipeEnableBtn">启用边缘手势</button>
+          </div>
+          <p class="hint" id="edgeSwipeHint">—</p>
+        </article>
+      </section>
+
+      <!-- 安全 -->
+      <section class="page hidden" data-page="security">
+        <div class="grid security-grid">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon accent" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4" y="10" width="16" height="10" rx="2"/>
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+                  </svg>
+                </span>
+                <h3>修改维护 PIN</h3>
+              </div>
+            </div>
+            <div class="field">
+              <label for="oldPin">当前 PIN</label>
+              <input id="oldPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="newPin">新 PIN（6 位数字）</label>
+              <input id="newPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="newPin2">再次输入新 PIN</label>
+              <input id="newPin2" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+            </div>
+            <button type="button" class="primary" id="changePinBtn">更新 PIN</button>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="card-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 4h14v16l-7-4-7 4z"/>
+                    <path d="M9 9h6M9 12h6"/>
+                  </svg>
+                </span>
+                <h3>审计日志</h3>
+              </div>
+              <button type="button" class="ghost small-btn" id="refreshAuditBtn">刷新</button>
+            </div>
+            <div class="audit-wrap">
+              <table class="audit">
+                <thead>
+                  <tr><th>时间</th><th>操作</th><th>参数</th><th>结果</th></tr>
+                </thead>
+                <tbody id="auditBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </section>
+
+  <!-- 触屏软键盘 -->
+  <div class="touch-keyboard hidden" id="touchKeyboard" role="group" aria-label="屏幕键盘">
+    <div class="tk-head">
+      <span class="tk-title" id="tkTarget">输入</span>
+      <div class="tk-actions">
+        <button type="button" class="ghost small-btn" id="tkLayoutBtn">ABC</button>
+        <button type="button" class="ghost small-btn" id="tkCloseBtn">收起</button>
+      </div>
+    </div>
+    <div class="tk-rows" id="tkRows"></div>
+  </div>
+
+  <!-- 二次确认弹窗 -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h3 id="modalTitle">确认操作</h3>
+      <p id="modalBody" class="muted"></p>
+      <div class="modal-actions">
+        <button type="button" class="ghost" id="modalCancel">取消</button>
+        <button type="button" class="danger" id="modalConfirm">继续</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../branding.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

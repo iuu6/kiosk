@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kiosk Admin
+Comment=展台管理面板
+Exec=electron /path/to/kiosk --kiosk --ozone-platform=x11
+Terminal=false
+X-GNOME-Autostart-enabled=true

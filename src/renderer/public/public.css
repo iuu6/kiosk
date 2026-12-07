@@ -1,0 +1,219 @@
+/* ===========================================================================
+   公共展台 · 待机时钟页
+   深石墨底 / 香槟铜微光 / 大字号时间 / 极简信息层级
+   =========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #07080a;
+  --text: #f2f3f5;
+  --muted: #8b919b;
+  --dim: #5f6570;
+  --accent: #d9b97c;
+  --line: rgba(255, 255, 255, 0.08);
+
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC",
+    "Source Han Sans SC", "Microsoft YaHei UI", "Microsoft YaHei",
+    system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", "Cascadia Mono", "Roboto Mono",
+    Consolas, "Noto Sans Mono CJK SC", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  position: relative;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.glow {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(110px);
+}
+
+.glow-a {
+  width: 54vw;
+  height: 54vw;
+  left: -16vw;
+  top: -24vw;
+  background: radial-gradient(circle, rgba(217, 185, 124, 0.11), transparent 66%);
+}
+
+.glow-b {
+  width: 48vw;
+  height: 48vw;
+  right: -14vw;
+  bottom: -26vw;
+  background: radial-gradient(circle, rgba(112, 134, 188, 0.1), transparent 66%);
+}
+
+.grid-overlay {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 96px 96px;
+  mask-image: radial-gradient(circle at 50% 46%, #000 0%, transparent 66%);
+}
+
+.vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.mark {
+  position: fixed;
+  top: clamp(24px, 3.4vw, 48px);
+  left: clamp(28px, 3.8vw, 56px);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  z-index: 2;
+}
+
+.mark-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 14px rgba(217, 185, 124, 0.8);
+}
+
+.mark-logo {
+  width: auto;
+  height: 24px;
+  max-width: 96px;
+  object-fit: contain;
+}
+
+.mark-text {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.34em;
+  color: var(--dim);
+}
+
+.clock-screen {
+  position: relative;
+  z-index: 2;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 40px;
+}
+
+.clock-eyebrow {
+  margin: 0 0 clamp(14px, 2vw, 26px);
+  font-family: var(--mono);
+  font-size: clamp(10px, 0.9vw, 12px);
+  letter-spacing: 0.42em;
+  color: var(--dim);
+}
+
+.clock {
+  font-size: clamp(120px, 20vw, 310px);
+  font-weight: 200;
+  line-height: 0.86;
+  letter-spacing: 0.015em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #ffffff 0%, #dcdde1 58%, #a9adb5 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 34px 60px rgba(0, 0, 0, 0.45));
+}
+
+.clock-rule {
+  width: clamp(44px, 4vw, 68px);
+  height: 1px;
+  margin: clamp(22px, 3vw, 36px) 0 clamp(18px, 2.4vw, 28px);
+  background: linear-gradient(90deg, transparent, rgba(217, 185, 124, 0.8), transparent);
+}
+
+.date {
+  font-size: clamp(14px, 1.35vw, 20px);
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.statusbar {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(22px, 3vw, 44px);
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.022);
+  backdrop-filter: blur(10px);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #62c493;
+  box-shadow: 0 0 10px rgba(98, 196, 147, 0.8);
+  animation: breathe 3.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@media (max-width: 720px) {
+  .mark-text {
+    display: none;
+  }
+
+  .date {
+    font-size: 13px;
+    letter-spacing: 0.1em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot {
+    animation: none;
+  }
+}

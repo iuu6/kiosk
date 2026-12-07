@@ -1,0 +1,9 @@
+{
+  "brandName": "展台维护",
+  "brandLetter": "K",
+  "windowTitle": "展台",
+  "adminTitle": "展台维护面板",
+  "publicLabel": "EXHIBITION",
+  "configDirName": "kiosk-admin",
+  "dataDir": ""
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>展台</title>
+  <link rel="stylesheet" href="public.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="glow glow-a"></div>
+    <div class="glow glow-b"></div>
+    <div class="grid-overlay"></div>
+    <div class="vignette"></div>
+  </div>
+
+  <header class="mark" aria-hidden="true">
+    <span class="mark-dot"></span>
+    <img class="mark-logo hidden" data-brand-logo alt="">
+    <span class="mark-text" data-brand-label>EXHIBITION</span>
+  </header>
+
+  <main class="clock-screen">
+    <p class="clock-eyebrow">LOCAL TIME</p>
+    <div class="clock" id="clock">--:--</div>
+    <div class="clock-rule" aria-hidden="true"></div>
+    <div class="date" id="date">—</div>
+  </main>
+
+  <footer class="statusbar" aria-hidden="true">
+    <span class="status-dot"></span>
+    <span>展台待机中</span>
+  </footer>
+
+  <script src="../branding.js"></script>
+  <script src="public.js"></script>
+</body>
+</html>

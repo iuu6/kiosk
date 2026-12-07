@@ -1,0 +1,34 @@
+# systemd --user 单元示例：崩溃/退出后自动拉起。
+#
+# 安装：
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/linux/kiosk-admin.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now kiosk-admin.service
+#
+# 查看日志：
+#   journalctl --user -u kiosk-admin -f
+#
+# 注意：
+# - WorkingDirectory / ExecStart 按实际安装路径修改；NixOS 请填 electron 的绝对路径。
+# - 需要图形会话；若桌面是 Wayland，建议保留 --ozone-platform=x11 走 XWayland，
+#   或在生产环境用 cage 单应用会话。
+# - Restart=always 是最后一道防线：应用内已有渲染进程恢复与退出拦截。
+
+[Unit]
+Description=Kiosk Admin (Electron kiosk shell)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Code/kiosk
+ExecStart=/usr/bin/env electron . --kiosk --ozone-platform=x11
+Environment=KIOSK_DATA_DIR=%h/.config/kiosk-admin
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

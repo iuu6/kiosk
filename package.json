@@ -1,0 +1,72 @@
+{
+  "name": "kiosk-admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "展台管理面板：Electron kiosk 壳 + 本地管理窗口（隐藏手势 + PIN + 状态 / 网络 / 电源）",
+  "author": "iuu6",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iuu6/kiosk.git"
+  },
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron . --safe-mode",
+    "start:kiosk": "electron . --kiosk --safe-mode",
+    "start:prod": "electron . --kiosk",
+    "start:nix": "nix shell nixpkgs#electron -c electron . --safe-mode --ozone-platform=x11",
+    "start:nix:kiosk": "nix shell nixpkgs#electron -c electron . --kiosk --safe-mode --ozone-platform=x11",
+    "start:nix:prod": "nix shell nixpkgs#electron -c electron . --kiosk --ozone-platform=x11",
+    "test": "bun test",
+    "test:node": "node --test",
+    "pack": "bun run scripts/build.js --dir",
+    "dist:linux": "bun run scripts/build.js --linux AppImage deb",
+    "dist:win": "bun run scripts/build.js --win nsis",
+    "dist:mac": "bun run scripts/build.js --mac dmg",
+    "dist:custom": "bun run scripts/build.js"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "trustedDependencies": [
+    "electron"
+  ],
+  "build": {
+    "appId": "io.github.iuu6.kiosk",
+    "productName": "KioskAdmin",
+    "asar": true,
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

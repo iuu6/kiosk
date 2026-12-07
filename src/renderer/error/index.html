@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>展台服务器不可达</title>
+  <link rel="stylesheet" href="error.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="glow"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <main class="wrap">
+    <section class="card">
+      <div class="status-row">
+        <span class="pulse" aria-hidden="true"></span>
+        <span class="eyebrow">CONNECTION LOST</span>
+      </div>
+
+      <h1>暂时无法连接<br>展台服务器</h1>
+      <p class="lead">设备网络可能已断开，或服务器正在维护。系统会持续自动重试，恢复后自动加载，无需人工操作。</p>
+
+      <div class="url-box">
+        <span class="label">目标地址</span>
+        <code id="targetUrl">—</code>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="primary" id="retryBtn">立即重试</button>
+        <button type="button" class="ghost" id="adminBtn">进入维护</button>
+      </div>
+      <p class="status" id="retryStatus" role="status"></p>
+
+      <p class="foot">维护入口需要 6 位 PIN · 所有操作均写入本地审计日志</p>
+    </section>
+  </main>
+
+  <script src="error.js"></script>
+</body>
+</html>
