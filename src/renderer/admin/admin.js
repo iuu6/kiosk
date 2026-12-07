@@ -83,8 +83,15 @@ const call = (promise) => promise.catch((err) => ({
 // 品牌化（由 scripts/build.js 注入 window.KIOSK_BRANDING）
 // ---------------------------------------------------------------------------
 
-function applyBranding() {
-  const brand = window.KIOSK_BRANDING || {};
+async function applyBranding() {
+  let brand = window.KIOSK_BRANDING || {};
+
+  // 优先使用主进程解析后的运行时品牌（数据目录 branding.json / logo.*）。
+  if (window.admin && typeof window.admin.branding === 'function') {
+    const res = await call(window.admin.branding());
+    if (res.ok && res.data) brand = res.data;
+  }
+
   const name = typeof brand.brandName === 'string' ? brand.brandName.trim() : '';
   if (name) {
     $$('[data-brand-name]').forEach((el) => {

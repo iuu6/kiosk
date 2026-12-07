@@ -12,7 +12,8 @@ const { contextBridge, ipcRenderer } = require('electron');
  */
 contextBridge.exposeInMainWorld('kiosk', {
   openAdmin: () => ipcRenderer.invoke('kiosk:open-admin'),
-  retry: () => ipcRenderer.invoke('kiosk:retry')
+  retry: () => ipcRenderer.invoke('kiosk:retry'),
+  branding: () => ipcRenderer.invoke('app:branding')
 });
 
 /**

@@ -138,6 +138,8 @@ kiosk ALL=(root) NOPASSWD: /usr/bin/nmcli connection modify *, /usr/bin/nmcli co
 
 每个安装包都支持独立的产品名、应用图标、界面 Logo、品牌文案和配置目录。
 
+> **安装图标、产品名、appId 属于安装器元数据，必须编译期决定**；界面 Logo、品牌名、公共页文字和配置目录支持运行时覆盖，不需要为每个现场重新打包。
+
 ### 默认图标与 Logo
 
 - 安装图标：`build/icon.png`（1024×1024 PNG，可替换为任意 PNG）；
@@ -216,6 +218,27 @@ KIOSK_BUILD_PROFILE=clients/acme.json bun run dist:custom
 
 > `dataDir` 只作为**默认值**。现场仍可用 `--data-dir=` / `KIOSK_DATA_DIR` 覆盖。
 
+### 运行时品牌覆盖（无需重新打包）
+
+把 `branding.json` 或 `logo.svg / logo.png / logo.webp / logo.jpg` 放到**当前配置目录**（管理面板「状态 → 配置目录」可以看到路径），重启应用后生效：
+
+```json
+{
+  "brandName": "Acme 展台",
+  "brandLetter": "A",
+  "publicLabel": "ACME",
+  "windowTitle": "Acme 成就展",
+  "adminTitle": "Acme 展台维护",
+  "logo": "logo.svg"
+}
+```
+
+- 只放 `logo.svg` 等图片、不写 `branding.json` 也可以，程序会自动识别；
+- `logo` 也可以写成绝对路径或 data URL；
+- 优先级：环境变量 > 数据目录 `branding.json` > 打包时的品牌；
+- 可用环境变量：`KIOSK_BRAND_NAME`、`KIOSK_BRAND_LETTER`、`KIOSK_PUBLIC_LABEL`、`KIOSK_WINDOW_TITLE`、`KIOSK_ADMIN_TITLE`、`KIOSK_LOGO`；
+- 只影响界面，不会改变安装包图标/可执行文件名称。
+
 ---
 
 ## 自动构建（GitHub Actions）
@@ -279,6 +302,7 @@ KIOSK_DEVTOOLS=1      # 允许开发者工具（仅调试）
 | 网络 | DHCP / 静态 IP；私有网段、网关同网段、网络/广播地址等校验；60 秒确认窗口，超时自动回滚 |
 | 电源 | 重启、关机；二次确认弹窗 + 5 秒倒计时 |
 | 系统 | Windows 屏幕边缘手势启用/禁用（等价于 `Disable_screen_edge_Swipe_for_all_users.reg`，写入 HKLM，重启生效） |
+| 品牌 | 安装图标/产品名编译期；界面 Logo、品牌名、公共页文字、配置目录支持运行时覆盖 |
 | 安全 | 修改 PIN、查看最近 100 条审计记录（参数自动脱敏） |
 | 可用性 | 每 30 秒探测服务器；失联时自动回落到时钟待机页，每 8 秒自动重连，恢复后自动加载 |
 | 展台保持 | kiosk 下窗口置顶（screen-saver 层级）、拦截最小化/Alt+F4，失焦后自动抢回前台 |
@@ -382,6 +406,7 @@ src/
       config-store.js    # kiosk.json 原子读写、默认值合并、旧配置迁移
       audit.js           # JSONL 审计 + 脱敏 + 截断
       reachability.js    # HEAD 可达性探测
+      branding.js        # 构建期/运行时品牌合并与 Logo 内嵌
     system/
       network.js         # Linux nmcli / Windows netsh
       power.js           # systemctl / shutdown
@@ -400,6 +425,7 @@ scripts/
 deploy/
   windows/               # 展台部署与系统加固脚本
   linux/                 # systemd / autostart 示例
+  branding.example.json  # 运行时品牌覆盖示例
 test/                    # 单元测试
 .github/workflows/       # 自动测试与三平台构建
 ```

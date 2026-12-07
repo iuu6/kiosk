@@ -10,6 +10,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
 
 contextBridge.exposeInMainWorld('admin', {
+  branding: () => invoke('app:branding'),
   authState: () => invoke('admin:auth-state'),
   login: (pin) => invoke('admin:login', pin),
   logout: () => invoke('admin:logout'),

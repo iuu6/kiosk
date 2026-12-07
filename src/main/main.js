@@ -26,6 +26,7 @@ try {
 
 const { ConfigStore } = require('./lib/config-store');
 const { AuditLog } = require('./lib/audit');
+const { resolveRuntimeBranding, rendererBranding } = require('./lib/branding');
 const { hashPin, verifyPin, isValidPinFormat, PinGuard } = require('./lib/pin');
 const { validateServerUrl, validateNetworkConfig } = require('./lib/validate');
 const { checkHttp } = require('./lib/reachability');
@@ -78,6 +79,7 @@ let loadAttempt = 0;
 let watchdogBusy = false;
 let unresponsiveTimer = null;
 let resolvedDataDir = null;
+let runtimeBranding = null;
 
 const ok = (data) => ({ ok: true, data });
 const fail = (error, data = null) => ({ ok: false, error, data });
@@ -121,6 +123,10 @@ process.on('unhandledRejection', (reason) => {
 
 function isKioskMode() {
   return cliFlags.kiosk || Boolean(configStore && configStore.get().kioskMode);
+}
+
+function currentBranding() {
+  return runtimeBranding || branding;
 }
 
 function devToolsEnabled() {
@@ -668,7 +674,7 @@ async function createMainWindow() {
     frame: !kiosk,
     autoHideMenuBar: true,
     backgroundColor: '#08090b',
-    title: branding.windowTitle || '展台',
+    title: currentBranding().windowTitle || '展台',
     webPreferences: {
       preload: path.join(PRELOAD_DIR, 'public.js'),
       contextIsolation: true,
@@ -817,7 +823,7 @@ function openAdminWindow() {
     alwaysOnTop: kiosk,
     autoHideMenuBar: true,
     backgroundColor: '#08090b',
-    title: branding.adminTitle || '展台维护面板',
+    title: currentBranding().adminTitle || '展台维护面板',
     webPreferences: {
       preload: path.join(PRELOAD_DIR, 'admin.js'),
       contextIsolation: true,
@@ -1053,6 +1059,12 @@ function setupIpc() {
     audit?.add({ action: 'retry-server', result: 'ok', source: 'kiosk' });
     await loadPublicPage();
     return ok({ view: currentMode });
+  });
+
+  // 运行时品牌（数据目录 branding.json / logo.*）。不包含任何敏感路径。
+  ipcMain.handle('app:branding', (event) => {
+    if (!isMainSender(event) && !isAdminSender(event)) return fail('FORBIDDEN');
+    return ok(rendererBranding(currentBranding()));
   });
 
   // ---- 登录与认证状态 ----
@@ -1534,6 +1546,13 @@ async function bootstrap() {
   resolvedDataDir = dataDir;
   configStore = new ConfigStore(dataDir);
   audit = new AuditLog(path.join(dataDir, 'audit.log'));
+
+  // 数据目录里的 branding.json / logo.* 可以覆盖打包时的品牌，无需重新构建。
+  runtimeBranding = resolveRuntimeBranding({
+    baseBranding: branding,
+    dataDir,
+    env: process.env
+  });
 
   const cfg = configStore.get();
   const configuredSystem = cfg.system && typeof cfg.system.allowSystemActions === 'boolean'

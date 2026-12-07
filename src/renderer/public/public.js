@@ -1,7 +1,17 @@
 'use strict';
 
-(function applyBranding() {
-  const brand = window.KIOSK_BRANDING || {};
+(async function applyBranding() {
+  let brand = window.KIOSK_BRANDING || {};
+
+  // 优先使用主进程解析后的运行时品牌（数据目录 branding.json / logo.*）。
+  if (window.kiosk && typeof window.kiosk.branding === 'function') {
+    try {
+      const res = await window.kiosk.branding();
+      if (res && res.ok && res.data) brand = res.data;
+    } catch {
+      /* 回退到打包时的品牌 */
+    }
+  }
 
   const label = typeof brand.publicLabel === 'string' && brand.publicLabel.trim()
     ? brand.publicLabel.trim()
