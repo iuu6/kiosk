@@ -6,7 +6,8 @@
 .DESCRIPTION
   一次完成：
     1. 写入 %APPDATA%\kiosk-admin\kiosk.json：服务器地址 / 全屏 / 系统动作；
-    2. 注册登录自启计划任务（最高权限，netsh 改网络才不会被 UAC 拦）；
+    2. 注册登录自启计划任务（标准用户），并安装按需运行的高权限助手任务
+       （网络/注册表写操作走助手，主程序不再整机提权）；
     3. 关闭 Windows 屏幕边缘滑动手势（右侧通知中心、左侧任务视图等）。
 
   参数：
@@ -98,6 +99,8 @@ if ($cfg.PSObject.Properties['system'] -and $null -ne $cfg.system) {
   Set-Prop $cfg 'system' $systemCfg
 }
 Set-Prop $systemCfg 'allowSystemActions' (-not $SafeMode.IsPresent)
+# 主程序以普通用户运行，网络/注册表写操作通过该计划任务以最高权限执行。
+Set-Prop $systemCfg 'privilegedHelperTask' 'KioskAdminPrivileged'
 
 # 清理旧版 demo 字段
 if ($cfg.PSObject.Properties['demo']) {
@@ -110,13 +113,44 @@ $json = $cfg | ConvertTo-Json -Depth 10
 Write-Host "    $cfgPath"
 
 # ---------------------------------------------------------------------------
-# 3. 开机自启（计划任务，最高权限）
+# 3. 开机自启（普通权限）+ 高权限助手任务
 # ---------------------------------------------------------------------------
+$identity = ([System.Security.Principal.WindowsIdentity]::GetCurrent()).Name
+$helperTaskName = 'KioskAdminPrivileged'
+$helperDir = Join-Path $env:ProgramData 'KioskAdmin'
+$helperScriptSource = Join-Path $PSScriptRoot 'privileged-helper.ps1'
+
+Write-Step '安装高权限助手任务'
+if (-not (Test-Path -LiteralPath $helperScriptSource)) {
+  throw "找不到 privileged-helper.ps1：$helperScriptSource"
+}
+New-Item -ItemType Directory -Path $helperDir -Force | Out-Null
+$helperScript = Join-Path $helperDir 'privileged-helper.ps1'
+Copy-Item -LiteralPath $helperScriptSource -Destination $helperScript -Force
+
+Unregister-ScheduledTask -TaskName $helperTaskName -Confirm:$false -ErrorAction SilentlyContinue
+$helperAction = New-ScheduledTaskAction `
+  -Execute 'powershell.exe' `
+  -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$helperScript`" -DataDir `"$DataDir`""
+$helperSettings = New-ScheduledTaskSettingsSet `
+  -AllowStartIfOnBatteries `
+  -DontStopIfGoingOnBatteries `
+  -ExecutionTimeLimit (New-TimeSpan -Minutes 5) `
+  -MultipleInstances IgnoreNew
+$helperPrincipal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Highest
+
+Register-ScheduledTask `
+  -TaskName $helperTaskName `
+  -Action $helperAction `
+  -Settings $helperSettings `
+  -Principal $helperPrincipal `
+  -Description 'KioskAdmin 网络/注册表高权限助手（按需运行）' | Out-Null
+Write-Host "    任务：$helperTaskName（按需以最高权限运行 $helperScript）"
+
 if (-not $NoAutoStart) {
   Write-Step '注册登录自启计划任务'
 
   $taskName = 'KioskAdmin'
-  $identity = ([System.Security.Principal.WindowsIdentity]::GetCurrent()).Name
 
   Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
 
@@ -131,7 +165,8 @@ if (-not $NoAutoStart) {
     -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 3 `
     -RestartInterval (New-TimeSpan -Minutes 1)
-  $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Highest
+  # 展台主程序以普通用户运行；只有上面的助手任务提权。
+  $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
 
   Register-ScheduledTask `
     -TaskName $taskName `
@@ -139,9 +174,9 @@ if (-not $NoAutoStart) {
     -Trigger $trigger `
     -Settings $settings `
     -Principal $principal `
-    -Description 'KioskAdmin 展台自启' | Out-Null
+    -Description 'KioskAdmin 展台自启（标准用户）' | Out-Null
 
-  Write-Host "    任务：$taskName（登录后以最高权限运行 $AppPath $appArgs）"
+  Write-Host "    任务：$taskName（登录后以标准用户运行 $AppPath $appArgs）"
 }
 
 # ---------------------------------------------------------------------------
@@ -174,7 +209,8 @@ Write-Host "    服务器地址 : $(if ($ServerUrl) { $ServerUrl } else { '（�
 Write-Host "    系统动作   : $(if ($SafeMode) { '模拟（安全模式）' } else { '真实执行（标准模式）' })"
 Write-Host "    配置目录   : $DataDir"
 Write-Host '    全屏 kiosk : 是'
-if (-not $NoAutoStart) { Write-Host '    开机自启   : 是（计划任务 KioskAdmin）' }
+if (-not $NoAutoStart) { Write-Host '    开机自启   : 是（计划任务 KioskAdmin，标准用户）' }
+Write-Host '    提权助手   : 是（计划任务 KioskAdminPrivileged，按需运行）'
 if (-not $KeepEdgeSwipe) { Write-Host '    边缘手势   : 已关闭（需重启/注销生效）' }
 
 Write-Host ""

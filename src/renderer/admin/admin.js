@@ -20,7 +20,8 @@ const state = {
   pending: null,
   networkMode: 'dhcp',
   status: null,
-  tab: 'status'
+  tab: 'status',
+  pinIsDefault: false
 };
 
 const TAB_META = {
@@ -191,7 +192,10 @@ async function checkAuthState() {
   // 避免维护人员被要求重复输入 PIN。
   if (res.data.authenticated) {
     const remaining = Math.max(0, (res.data.sessionExpiresAt || 0) - Date.now());
-    enterPanel({ expiresInMs: remaining || SESSION_MS, pinIsDefault: false });
+    enterPanel({
+      expiresInMs: remaining || SESSION_MS,
+      pinIsDefault: Boolean(res.data.pinIsDefault)
+    });
   }
 }
 
@@ -293,11 +297,19 @@ function enterPanel(data) {
   $('panel').classList.remove('hidden');
   startSessionClock();
 
+  state.pinIsDefault = Boolean(data.pinIsDefault);
+  $('defaultPinBanner').classList.toggle('hidden', !state.pinIsDefault);
+
   if (state.statusTimer) clearInterval(state.statusTimer);
   state.statusTimer = setInterval(() => loadStatus(true), 10000);
 
-  if (data.pinIsDefault) $('defaultPinBanner').classList.remove('hidden');
-  switchTab('status');
+  if (state.pinIsDefault) {
+    // 默认 PIN 必须先修改；主进程同时会拒绝其它维护类 IPC。
+    switchTab('security');
+    toast('请先修改默认 PIN', 'warn');
+  } else {
+    switchTab('status');
+  }
   window.admin.activity();
 }
 
@@ -325,6 +337,10 @@ function bindNavigation() {
 }
 
 function switchTab(tab) {
+  if (state.pinIsDefault && tab !== 'security') {
+    tab = 'security';
+    toast('请先修改默认 PIN', 'warn');
+  }
   closeKeyboard();
   state.tab = tab;
   $$('.nav-item').forEach((button) => {
@@ -344,7 +360,7 @@ function switchTab(tab) {
   if (tab === 'server') fillServerInput();
   if (tab === 'network') loadNetworkInfo();
   if (tab === 'system') loadEdgeSwipeStatus();
-  if (tab === 'security') loadAudit();
+  if (tab === 'security' && !state.pinIsDefault) loadAudit();
 }
 
 function bindButtons() {
@@ -586,7 +602,7 @@ async function loadStatus(silent = false) {
   state.statusLoading = false;
 
   if (!res.ok) {
-    if (!silent && res.error !== 'NO_SESSION') {
+    if (!silent && res.error !== 'NO_SESSION' && res.error !== 'NEED_PIN_CHANGE') {
       toast((res.data && res.data.message) || '获取状态失败', 'error');
     }
     return;
@@ -649,8 +665,11 @@ function renderStatus(data) {
   const dataDir = data.dataDir || '—';
   const dataDirEl = $('statusDataDir');
   if (dataDirEl) {
-    dataDirEl.textContent = dataDir;
+    dataDirEl.textContent = data.dataDirTemporary
+      ? `${dataDir}（临时目录，重启可能丢失）`
+      : dataDir;
     dataDirEl.title = dataDir;
+    dataDirEl.classList.toggle('bad', Boolean(data.dataDirTemporary));
   }
 
   const last = data.lastOperation;
@@ -1121,7 +1140,9 @@ async function changePin() {
   $('newPin').value = '';
   $('newPin2').value = '';
   $('defaultPinBanner').classList.add('hidden');
+  state.pinIsDefault = false;
   toast('PIN 已更新');
+  switchTab('status');
   await loadAudit();
 }
 

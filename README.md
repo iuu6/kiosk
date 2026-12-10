@@ -92,7 +92,11 @@ kiosk ALL=(root) NOPASSWD: /usr/bin/nmcli connection modify *, /usr/bin/nmcli co
 ### Windows 权限
 
 - `shutdown` 普通用户通常可用；
-- 修改 `netsh` 网络配置需要管理员权限。建议把应用作为专用账户运行，而不是给交互用户管理员权限。
+- 修改 `netsh` 网络配置和 HKLM 边缘手势策略需要管理员权限；
+- 部署脚本现在让**主程序以标准用户运行**，另建高权限计划任务 `KioskAdminPrivileged`：
+  主程序把请求写到 `<数据目录>\privileged\request.json`，助手执行 netsh/注册表后写回
+  `response.json`。这样远程页面始终跑在非提权上下文里。助手脚本由
+  `setup-kiosk.ps1` 复制到 `%ProgramData%\KioskAdmin\privileged-helper.ps1`。
 
 ---
 
@@ -123,7 +127,9 @@ kiosk ALL=(root) NOPASSWD: /usr/bin/nmcli connection modify *, /usr/bin/nmcli co
 6. `~/.<configDirName>`；
 7. 系统临时目录。
 
-每一级都会做写入探测；不可写时自动回退到下一级。当前实际目录显示在管理面板「状态 → 运行环境 → 配置目录」。
+每一级都会做写入探测。**显式指定**的目录（前 4 级）如果不可写，程序会直接启动失败并提示原因，不会静默改用其它目录——避免 D 盘掉线时看起来像配置和 PIN 被重置了。只有全部使用默认目录时才逐级回退；如果最终落到系统临时目录，管理面板会标注「临时目录，重启可能丢失」。当前实际目录显示在管理面板「状态 → 运行环境 → 配置目录」。
+
+> 注意：该目录保存的是 `kiosk.json`、`audit.log`、运行时 `branding.json` / Logo 等应用数据。Electron 自身的 Cookie、localStorage 和 Chromium 磁盘缓存仍位于系统用户数据目录（由 `configDirName` 决定），kiosk 模式下磁盘缓存已限制为 50 MB。
 
 ### 迁移旧配置
 
@@ -281,9 +287,15 @@ CI 使用 `bun install --frozen-lockfile`，测试通过后并行构建 Windows 
 可选环境变量：
 
 ```bash
-KIOSK_DISABLE_GPU=1   # 老显卡/驱动花屏时强制软件渲染
-KIOSK_DEVTOOLS=1      # 允许开发者工具（仅调试）
+KIOSK_DISABLE_GPU=1              # 老显卡/驱动花屏时强制软件渲染
+KIOSK_DEVTOOLS=1                # 允许开发者工具（仅调试）
+KIOSK_DAILY_RESTART_HOUR=3      # 每天 03:00 自动重启一次（默认关闭）
+KIOSK_DAILY_RESTART_MINUTE=30   # 配合上一项使用
+KIOSK_AUDIT_MAX_BYTES=2097152   # 审计日志上限（默认 2 MB）
+KIOSK_PRIVILEGED_HELPER_TASK=KioskAdminPrivileged  # 临时覆盖 Windows 提权任务名
 ```
+
+展台窗口在 kiosk 模式下会启动 `powerSaveBlocker` 阻止显示器休眠，并把 Chromium 磁盘缓存限制在 50 MB；长时间运行建议再配合上面的每日重启。
 
 外部兜底仍然建议配置：Windows 计划任务 `RestartCount`，或 Linux `systemd Restart=always`（见 `deploy/linux/kiosk-admin.service`）。
 
@@ -294,10 +306,10 @@ KIOSK_DEVTOOLS=1      # 允许开发者工具（仅调试）
 | 区域 | 实现 |
 | --- | --- |
 | 隐藏入口 | 右下角 5 连击（preload 注入，远程页无需改造）+ 6 位 PIN |
-| PIN 安全 | scrypt 哈希 + 随机盐；连续错误 5 次锁定 10 分钟；锁定状态持久化，重启仍有效 |
+| PIN 安全 | scrypt 哈希 + 随机盐；连续错误 5 次锁定 10 分钟；锁定状态持久化，重启仍有效；**默认 PIN 未修改前禁止使用其它维护功能** |
 | 会话 | 登录后 5 分钟有效，有操作自动续期；超时自动关闭管理窗口 |
 | 状态 | 服务器地址、HTTP 可达性/延迟、本机 IP/前缀/网关/DNS、主机名、版本、配置目录、最近操作 |
-| 页面 | 测试连接、切换服务器地址（只允许 http/https、禁止内嵌凭据）、恢复时钟页；加载与重载全自动 |
+| 页面 | 测试连接、切换服务器地址（只允许 http/https、禁止内嵌凭据）、恢复时钟页；加载与重载全自动；页面只能停留在配置站点内，被站外跳转时看门狗自动拉回 |
 | 输入 | 管理面板内置触屏软键盘（数字 / 字母 / 符号），IP、DNS、服务器地址无需系统键盘 |
 | 网络 | DHCP / 静态 IP；私有网段、网关同网段、网络/广播地址等校验；60 秒确认窗口，超时自动回滚 |
 | 电源 | 重启、关机；二次确认弹窗 + 5 秒倒计时 |
@@ -319,7 +331,9 @@ KIOSK_DEVTOOLS=1      # 允许开发者工具（仅调试）
 | PIN 不明文 | scrypt + 随机盐；审计参数中的 `pin/password/secret/token` 等字段统一脱敏 |
 | 命令注入 | 固定命令白名单 + `execFile` 数组参数，禁止 `shell: true`；IP/前缀/网关/URL 全部校验 |
 | 改 IP 失联 | 60 秒自动回滚 + 确认机制；无法可靠读取旧配置时直接拒绝修改 |
-| 展台退出后乱操作 | 禁用新窗口、webview、页面权限；拦截管理窗口导航；退出快捷键默认关闭 |
+| 展台退出后乱操作 | 禁用新窗口、webview、页面权限、下载；页面导航限制在配置站点同源；拦截 F5 / Alt+左右 / 管理窗口导航；退出快捷键默认关闭 |
+| 默认 PIN | 首次登录强制修改；未修改前主进程拒绝网络、电源、页面、审计等维护类 IPC |
+| Windows 提权 | 主程序以标准用户运行，网络/注册表写操作通过按需运行的高权限计划任务 `KioskAdminPrivileged` 完成 |
 | 审计 | 记录时间、动作、参数摘要、结果、来源；PIN 不落日志 |
 
 ---
@@ -328,7 +342,7 @@ KIOSK_DEVTOOLS=1      # 允许开发者工具（仅调试）
 
 ### Windows 展台机
 
-安装后在目标机器上以管理员身份运行：
+安装后在目标机器上，以**展台实际登录账户**（UAC 提权）运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\setup-kiosk.ps1 `
@@ -339,8 +353,9 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\setup-kiosk.ps1 `
 脚本会：
 
 1. 写 `D:\KioskData\kiosk.json`（不指定 `-DataDir` 时用 `%APPDATA%\kiosk-admin`）；
-2. 注册登录自启计划任务 `KioskAdmin`，以最高权限运行 `KioskAdmin.exe --kiosk [--safe-mode] [--data-dir=...]`；
-3. 写 `HKLM\SOFTWARE\Policies\Microsoft\Windows\EdgeUI\AllowEdgeSwipe = 0`。
+2. 注册登录自启计划任务 `KioskAdmin`，以**标准用户**运行 `KioskAdmin.exe --kiosk [--safe-mode] [--data-dir=...]`；
+3. 安装高权限助手任务 `KioskAdminPrivileged`（按需运行，仅处理网络/注册表写入）；
+4. 写 `HKLM\SOFTWARE\Policies\Microsoft\Windows\EdgeUI\AllowEdgeSwipe = 0`。
 
 常用参数：`-SafeMode` 模拟模式；`-DataDir` 自定义配置目录；`-NoAutoStart` 不自启；`-KeepEdgeSwipe` 不改手势；`-HardenHotkeys` 额外禁用 Win 键热键。
 
@@ -364,6 +379,12 @@ cage -- electron /path/to/kiosk --kiosk --ozone-platform=x11
 ```
 
 系统级加固：禁用 VT 切换（`setxkbmap -option srvrkeys:none`）、`systemctl mask ctrl-alt-del.target`、`kernel.sysrq=0`，并关闭其它 getty / SSH 等维护通道。
+
+X11 下建议再关闭系统级屏保/DPMS（应用内 `powerSaveBlocker` 之外的双保险）：
+
+```bash
+xset s off -dpms
+```
 
 ### 退出路径
 
@@ -408,8 +429,10 @@ src/
       reachability.js    # HEAD 可达性探测
       branding.js        # 构建期/运行时品牌合并与 Logo 内嵌
     system/
-      network.js         # Linux nmcli / Windows netsh
+      network.js         # Linux nmcli / Windows netsh（或提权助手）
       power.js           # systemctl / shutdown
+      edge-swipe.js      # Windows 边缘手势策略
+      privileged-helper.js # Windows 高权限计划任务客户端
   preload/
     public.js            # 仅 openAdmin / retry + 隐藏手势
     admin.js             # 管理 API（仅在管理窗口加载）
@@ -424,6 +447,7 @@ scripts/
   build.js               # 按品牌配置打包
 deploy/
   windows/               # 展台部署与系统加固脚本
+    privileged-helper.ps1  # 高权限助手（netsh / 注册表）
   linux/                 # systemd / autostart 示例
   branding.example.json  # 运行时品牌覆盖示例
 test/                    # 单元测试

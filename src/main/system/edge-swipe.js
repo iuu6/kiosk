@@ -26,6 +26,8 @@ class EdgeSwipeService {
     this.platform = options.platform || process.platform;
     this.dryRun = Boolean(options.dryRun);
     this.timeoutMs = options.timeoutMs ?? 6000;
+    // 主程序普通权限运行时，通过高权限计划任务写 HKLM。
+    this.helper = options.helper || null;
   }
 
   get supported() {
@@ -99,6 +101,32 @@ class EdgeSwipeService {
     const wantDisabled = Boolean(disabled);
     if (this.dryRun) {
       return { supported: true, simulated: true, disabled: wantDisabled };
+    }
+
+    if (this.helper && this.helper.enabled) {
+      try {
+        await this.helper.call('edge-swipe.set', { disabled: wantDisabled });
+      } catch (err) {
+        const error = new Error(`修改注册表失败：${err.message || err}`);
+        error.code = err.code || 'REG_FAILED';
+        throw error;
+      }
+
+      // 回读确认，避免提权任务报告成功但策略未生效。
+      const status = await this.getStatus();
+      if (status.error) {
+        const error = new Error(`写入后校验失败：${status.error}`);
+        error.code = 'VERIFY_FAILED';
+        throw error;
+      }
+      if (status.disabled !== wantDisabled) {
+        const error = new Error(
+          `策略未生效（当前${status.disabled ? '已禁用' : '已启用'}），请确认提权助手已正确安装`
+        );
+        error.code = 'VERIFY_FAILED';
+        throw error;
+      }
+      return { ...status, simulated: false, viaHelper: true };
     }
 
     try {

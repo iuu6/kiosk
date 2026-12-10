@@ -35,7 +35,8 @@ function createDefaultConfig() {
     security: { failedAttempts: 0, lockedUntil: 0 },
     network: { lastApplied: null, pendingRollback: null },
     // 正式系统默认真实执行；安全模式通过 --safe-mode / KIOSK_SAFE_MODE=1 临时启用。
-    system: { allowSystemActions: true }
+    // privilegedHelperTask：Windows 下以普通用户运行时调用的高权限计划任务名。
+    system: { allowSystemActions: true, privilegedHelperTask: '' }
   };
 }
 
@@ -43,9 +44,14 @@ function migrateConfig(data) {
   // 旧版 demo 字段已废弃，且旧默认值 false 不应把正式系统降级为模拟模式。
   if (data.demo) delete data.demo;
   if (!isPlainObject(data.system)) {
-    data.system = { allowSystemActions: true };
-  } else if (typeof data.system.allowSystemActions !== 'boolean') {
-    data.system.allowSystemActions = true;
+    data.system = { allowSystemActions: true, privilegedHelperTask: '' };
+  } else {
+    if (typeof data.system.allowSystemActions !== 'boolean') {
+      data.system.allowSystemActions = true;
+    }
+    if (typeof data.system.privilegedHelperTask !== 'string') {
+      data.system.privilegedHelperTask = '';
+    }
   }
   if (typeof data.version !== 'number' || data.version < 2) data.version = 2;
   return data;

@@ -87,6 +87,8 @@ class NetworkService {
     this.timeoutMs = options.timeoutMs ?? 8000;
     this.now = options.now || Date.now;
     this.cache = null;
+    // Windows 下主程序以普通用户运行，写网络配置交给高权限计划任务。
+    this.helper = options.helper || null;
   }
 
   async run(command, args) {
@@ -274,8 +276,35 @@ class NetworkService {
     }
 
     if (this.platform === 'linux') return this.#applyLinux(config);
-    if (this.platform === 'win32') return this.#applyWindows(config);
+    if (this.platform === 'win32') {
+      if (this.helper && this.helper.enabled) return this.#applyWindowsHelper(config);
+      return this.#applyWindows(config);
+    }
     throw new Error('暂不支持在 ' + this.platform + ' 上修改网络');
+  }
+
+  async #applyWindowsHelper(config) {
+    const info = await this.getInfo({ fresh: true });
+    const alias = info.connectionName || info.interfaceName;
+    if (!alias) throw new Error('无法确定 Windows 网络接口名称');
+
+    const result = await this.helper.call('network.apply', {
+      mode: config.mode,
+      ip: config.ip || '',
+      prefix: config.prefix,
+      gateway: config.gateway || '',
+      dns1: config.dns1 || '',
+      dns2: config.dns2 || '',
+      alias
+    });
+
+    this.cache = null;
+    return {
+      applied: config,
+      interfaceName: alias,
+      viaHelper: true,
+      ...result
+    };
   }
 
   async #applyLinux(config) {

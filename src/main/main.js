@@ -1,6 +1,15 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, session, globalShortcut, dialog, screen } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  session,
+  globalShortcut,
+  dialog,
+  screen,
+  powerSaveBlocker
+} = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -28,11 +37,12 @@ const { ConfigStore } = require('./lib/config-store');
 const { AuditLog } = require('./lib/audit');
 const { resolveRuntimeBranding, rendererBranding } = require('./lib/branding');
 const { hashPin, verifyPin, isValidPinFormat, PinGuard } = require('./lib/pin');
-const { validateServerUrl, validateNetworkConfig } = require('./lib/validate');
+const { validateServerUrl, validateNetworkConfig, isSameSiteUrl } = require('./lib/validate');
 const { checkHttp } = require('./lib/reachability');
 const { NetworkService } = require('./system/network');
 const { PowerService } = require('./system/power');
 const { EdgeSwipeService } = require('./system/edge-swipe');
+const { PrivilegedHelperClient } = require('./system/privileged-helper');
 
 const RENDERER_DIR = path.join(__dirname, '..', 'renderer');
 const PRELOAD_DIR = path.join(__dirname, '..', 'preload');
@@ -45,6 +55,20 @@ const ROLLBACK_MS = 60 * 1000;
 const WATCHDOG_MS = 30 * 1000;
 const RECONNECT_MS = 8 * 1000;
 const LOAD_TIMEOUT_MS = 25 * 1000;
+
+function parseHour(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 23 ? n : null;
+}
+function parseMinute(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n <= 59 ? n : null;
+}
+
+// 可选：每天固定时间重启一次，缓解 Electron 长时间运行的缓存/内存增长。
+// 默认关闭；现场可用 KIOSK_DAILY_RESTART_HOUR=3 KIOSK_DAILY_RESTART_MINUTE=30 开启。
+const DAILY_RESTART_HOUR = parseHour(process.env.KIOSK_DAILY_RESTART_HOUR);
+const DAILY_RESTART_MINUTE = parseMinute(process.env.KIOSK_DAILY_RESTART_MINUTE) ?? 0;
 
 const cliFlags = {
   kiosk: process.argv.includes('--kiosk') || process.env.KIOSK_KIOSK === '1',
@@ -79,7 +103,10 @@ let loadAttempt = 0;
 let watchdogBusy = false;
 let unresponsiveTimer = null;
 let resolvedDataDir = null;
+let resolvedDataDirTemporary = false;
 let runtimeBranding = null;
+let displaySleepBlockerId = null;
+let dailyRestartTimer = null;
 
 const ok = (data) => ({ ok: true, data });
 const fail = (error, data = null) => ({ ok: false, error, data });
@@ -151,33 +178,64 @@ function isWritableDir(dir) {
   }
 }
 
+/**
+ * 解析配置目录。
+ *
+ * 显式指定（--data-dir / KIOSK_DATA_DIR / KIOSK_CONFIG_DIR / 构建期 dataDir）
+ * 如果不可写会直接启动失败，而不是静默换目录——否则 D 盘掉线时会悄悄用新目录，
+ * 服务器地址和 PIN 看起来像被重置了。
+ *
+ * 只有全部使用默认目录时才逐级回退；落到系统临时目录会标记为“临时”，
+ * 管理面板会明确提示数据可能在重启后丢失。
+ */
 function resolveDataDir() {
   const cliArg = process.argv.find((arg) => arg.startsWith('--data-dir='));
-  const candidates = [];
+  const explicit = [];
 
-  if (cliArg) candidates.push(cliArg.slice('--data-dir='.length));
-  if (process.env.KIOSK_DATA_DIR) candidates.push(process.env.KIOSK_DATA_DIR);
-  if (process.env.KIOSK_CONFIG_DIR) candidates.push(process.env.KIOSK_CONFIG_DIR);
-  if (branding.dataDir) candidates.push(branding.dataDir);
+  if (cliArg) explicit.push(cliArg.slice('--data-dir='.length));
+  if (process.env.KIOSK_DATA_DIR) explicit.push(process.env.KIOSK_DATA_DIR);
+  if (process.env.KIOSK_CONFIG_DIR) explicit.push(process.env.KIOSK_CONFIG_DIR);
+  if (branding.dataDir) explicit.push(branding.dataDir);
 
-  candidates.push(app.getPath('userData'));
-  candidates.push(path.join(os.homedir(), `.${CONFIG_DIR_NAME}`));
-  candidates.push(path.join(os.tmpdir(), CONFIG_DIR_NAME));
+  const fallback = [
+    app.getPath('userData'),
+    path.join(os.homedir(), `.${CONFIG_DIR_NAME}`)
+  ];
+  const temporary = path.join(os.tmpdir(), CONFIG_DIR_NAME);
 
-  const tried = new Set();
-  for (const candidate of candidates) {
-    if (!candidate || typeof candidate !== 'string') continue;
-    const absolute = path.resolve(candidate);
-    if (tried.has(absolute)) continue;
-    tried.add(absolute);
-
-    if (isWritableDir(absolute)) {
-      if (absolute !== path.resolve(candidates[0] || '')) {
-        console.log('[kiosk] 配置目录使用:', absolute);
-      }
-      return absolute;
+  const normalize = (list) => {
+    const seen = new Set();
+    const out = [];
+    for (const candidate of list) {
+      if (!candidate || typeof candidate !== 'string') continue;
+      const absolute = path.resolve(candidate);
+      if (seen.has(absolute)) continue;
+      seen.add(absolute);
+      out.push(absolute);
     }
-    console.warn('[kiosk] 配置目录不可写，已跳过:', absolute);
+    return out;
+  };
+
+  const explicitDirs = normalize(explicit);
+  if (explicitDirs.length) {
+    for (const dir of explicitDirs) {
+      if (isWritableDir(dir)) return { dir, temporary: false };
+      console.warn('[kiosk] 指定的配置目录不可写:', dir);
+    }
+    throw new Error(
+      `指定的数据目录不可写：${explicitDirs.join(', ')}\n` +
+      '请检查磁盘是否挂载、路径权限是否正确；为避免静默丢失配置，程序不会自动改用其它目录。'
+    );
+  }
+
+  for (const dir of normalize(fallback)) {
+    if (isWritableDir(dir)) return { dir, temporary: false };
+    console.warn('[kiosk] 配置目录不可写，已跳过:', dir);
+  }
+
+  if (isWritableDir(temporary)) {
+    console.warn('[kiosk] 警告：正在使用临时目录保存配置，重启后可能丢失:', temporary);
+    return { dir: temporary, temporary: true };
   }
 
   throw new Error('找不到可写的配置目录');
@@ -205,7 +263,9 @@ function activeKioskWindow() {
 function enforceKioskBounds(win) {
   if (!win || win.isDestroyed() || win.__kioskEnforcing) return;
   try {
-    const display = screen.getPrimaryDisplay();
+    // 使用窗口当前所在显示器，而不是永远铺主屏；多屏部署时窗口被移到哪块屏
+    // 就铺满哪块屏，不会被强行拉回主屏。
+    const display = screen.getDisplayMatching(win.getBounds());
     const target = display.bounds;
     const bounds = win.getBounds();
 
@@ -352,9 +412,17 @@ function isAllowedNavigation(rawUrl, kind) {
   if (kind === 'admin') {
     return samePath(localFileFromUrl(rawUrl), ADMIN_PAGE);
   }
-  if (/^https?:\/\//i.test(rawUrl)) return true;
+
+  // 本地待机页始终允许。
   const filePath = localFileFromUrl(rawUrl);
-  return samePath(filePath, LOCAL_PAGE) || samePath(filePath, ERROR_PAGE);
+  if (samePath(filePath, LOCAL_PAGE) || samePath(filePath, ERROR_PAGE)) return true;
+
+  // 远程页面只允许停留在配置的服务器站点内。否则访客点一个外链就能把展台
+  // 带到任意网站，而且因为没有地址栏很难自行回来。
+  if (!/^https?:\/\//i.test(rawUrl)) return false;
+  const cfg = configStore ? configStore.get() : null;
+  if (!cfg || !cfg.serverUrl) return false;
+  return isSameSiteUrl(rawUrl, cfg.serverUrl);
 }
 
 /** 公共页只有 openAdmin / retry；管理窗口的 preload 才包含危险动作。 */
@@ -392,15 +460,17 @@ function hardenWebContents(webContents, kind) {
     const shift = input.shift;
 
     const blocked =
+      key === 'f5' ||
       key === 'f11' ||
       key === 'f12' ||
-      (alt && (key === 'f4' || key === 'space')) ||
+      (alt && (key === 'f4' || key === 'space' || key === 'arrowleft' || key === 'arrowright' ||
+               key === 'left' || key === 'right')) ||
       (ctrl && (key === 'q' || key === 'w' || key === 'r' || key === 'n' ||
                 key === 't' || key === 'p' || key === 'o' || key === 's' ||
-                key === 'f4')) ||
+                key === 'f4' || key === 'f5')) ||
       (ctrl && shift && (key === 'i' || key === 'j' || key === 'c' ||
                          key === 'r' || key === 'q' || key === 'w' ||
-                         key === 'escape'));
+                         key === 'f5' || key === 'escape'));
 
     if (blocked) event.preventDefault();
   });
@@ -424,9 +494,14 @@ function isAdminSender(event) {
   );
 }
 
-function requireAdminSession(event) {
+function requireAdminSession(event, options = {}) {
   if (!isAdminSender(event)) return fail('FORBIDDEN', { message: '非管理窗口调用' });
   if (!adminSession) return fail('NO_SESSION', { message: '会话已过期，请重新输入 PIN' });
+  // 仍在使用默认 PIN 时，除“修改 PIN”外禁止调用任何维护能力（关闭窗口不走这里），
+  // 避免现场直接拿默认 PIN 操作网络、电源或退出展台。
+  if (!options.allowDefaultPin && configStore && configStore.get().pinIsDefault) {
+    return fail('NEED_PIN_CHANGE', { message: '请先修改默认 PIN，再使用其它维护功能' });
+  }
   return null;
 }
 
@@ -1002,6 +1077,16 @@ function recoverPendingNetworkChange() {
 // 看门狗
 // ---------------------------------------------------------------------------
 
+/** 当前页面是否已经不在配置的服务器站点内（加载中或空地址不判定为偏离）。 */
+function pageNavigatedOffServer(serverUrl) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const contents = mainWindow.webContents;
+  if (contents.isDestroyed() || contents.isLoading()) return false;
+  const current = contents.getURL();
+  if (!current) return false;
+  return !isSameSiteUrl(current, serverUrl);
+}
+
 async function watchdogTick() {
   if (watchdogBusy || quitting) return;
 
@@ -1021,6 +1106,18 @@ async function watchdogTick() {
       allowInsecureTls: cfg.allowInsecureTls
     });
     if (result.ok) {
+      // 服务器可达，但页面可能被站外跳转/重定向带走了（同源限制之外的兜底）。
+      // 发现偏离配置的服务器站点时自动拉回展台页。
+      if (currentMode === 'server' && pageNavigatedOffServer(cfg.serverUrl)) {
+        console.warn('[main] 页面已偏离服务器站点，自动恢复');
+        audit?.add({
+          action: 'navigation.restored',
+          result: 'ok',
+          params: { url: String(mainWindow?.webContents.getURL() || '').slice(0, 200) },
+          source: 'auto'
+        });
+        await loadPublicPage().catch(() => {});
+      }
       // 恢复流程由 scheduleReconnect 负责；这里只处理服务器失联。
       return;
     }
@@ -1040,6 +1137,59 @@ function startWatchdog() {
       console.warn('[main] 看门狗任务失败:', describeError(err));
     });
   }, WATCHDOG_MS);
+}
+
+/** 展台必须常亮：阻止系统因空闲关闭显示器。 */
+function startDisplayWakeLock() {
+  if (!isKioskMode()) return;
+  try {
+    displaySleepBlockerId = powerSaveBlocker.start('prevent-display-sleep');
+    console.log('[kiosk] 已阻止显示器休眠');
+  } catch (err) {
+    console.warn('[kiosk] 阻止显示器休眠失败:', describeError(err));
+  }
+}
+
+function stopDisplayWakeLock() {
+  try {
+    if (displaySleepBlockerId !== null && powerSaveBlocker.isStarted(displaySleepBlockerId)) {
+      powerSaveBlocker.stop(displaySleepBlockerId);
+    }
+  } catch {
+    /* ignore */
+  }
+  displaySleepBlockerId = null;
+}
+
+/** 可选每日重启；默认未设置 KIOSK_DAILY_RESTART_HOUR 时不启用。 */
+function scheduleDailyRestart() {
+  if (!isKioskMode() || DAILY_RESTART_HOUR === null) return;
+
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(DAILY_RESTART_HOUR, DAILY_RESTART_MINUTE, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+
+  const delay = next.getTime() - now.getTime();
+  dailyRestartTimer = setTimeout(() => {
+    if (quitting) return;
+    console.log('[kiosk] 到达每日重启时间，正在重启应用');
+    audit?.add({ action: 'app.daily-restart', result: 'ok', source: 'auto' });
+    quitting = true;
+    stopDisplayWakeLock();
+    try {
+      // 先释放单实例锁，避免新进程启动时被旧进程挡住。
+      app.releaseSingleInstanceLock();
+    } catch {
+      /* ignore */
+    }
+    app.relaunch();
+    app.exit(0);
+  }, delay);
+  console.log(
+    `[kiosk] 每日重启已启用：${String(DAILY_RESTART_HOUR).padStart(2, '0')}:` +
+    `${String(DAILY_RESTART_MINUTE).padStart(2, '0')}（本地时间）`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1076,7 +1226,8 @@ function setupIpc() {
       remainingMs: status.remainingMs,
       attemptsLeft: status.remainingAttempts,
       authenticated: Boolean(adminSession),
-      sessionExpiresAt: adminSession ? adminSession.expiresAt : null
+      sessionExpiresAt: adminSession ? adminSession.expiresAt : null,
+      pinIsDefault: Boolean(configStore.get().pinIsDefault)
     });
   });
 
@@ -1185,6 +1336,7 @@ function setupIpc() {
       uptimeSec: Math.round(os.uptime()),
       system: { allowSystemActions: allowSystem },
       dataDir: resolvedDataDir,
+      dataDirTemporary: resolvedDataDirTemporary,
       configDirName: CONFIG_DIR_NAME,
       pinIsDefault: Boolean(cfg.pinIsDefault),
       versions: {
@@ -1430,12 +1582,16 @@ function setupIpc() {
     }
 
     audit?.add({ action: 'power.' + action, result: 'requested', source: 'admin' });
+    // 系统关机/重启会触发 before-quit；先置 quitting，避免 kiosk 的退出拦截
+    // 与操作系统关机流程互相等待。
+    quitting = true;
     try {
       const result = action === 'reboot'
         ? await powerService.reboot()
         : await powerService.shutdown();
       return ok(result);
     } catch (err) {
+      quitting = false;
       audit?.add({
         action: 'power.' + action,
         result: 'failed',
@@ -1495,7 +1651,7 @@ function setupIpc() {
 
   // ---- 安全 ----
   ipcMain.handle('admin:pin/change', (event, payload) => {
-    const denied = requireAdminSession(event);
+    const denied = requireAdminSession(event, { allowDefaultPin: true });
     if (denied) return denied;
     touchAdminSession();
 
@@ -1542,10 +1698,39 @@ function setupIpc() {
 // ---------------------------------------------------------------------------
 
 async function bootstrap() {
-  const dataDir = resolveDataDir();
+  const resolved = resolveDataDir();
+  const dataDir = resolved.dir;
   resolvedDataDir = dataDir;
+  resolvedDataDirTemporary = resolved.temporary;
   configStore = new ConfigStore(dataDir);
-  audit = new AuditLog(path.join(dataDir, 'audit.log'));
+  const auditMaxBytes = Number(process.env.KIOSK_AUDIT_MAX_BYTES);
+  audit = new AuditLog(path.join(dataDir, 'audit.log'), {
+    maxBytes: Number.isFinite(auditMaxBytes) && auditMaxBytes >= 64 * 1024
+      ? auditMaxBytes
+      : 2 * 1024 * 1024
+  });
+
+  // 启动时再次校验持久化的服务器地址：配置文件可能被手工改过，
+  // 不能让 file:// 等非 http(s) 地址直接进入 loadURL。
+  const startupCfg = configStore.get();
+  if (startupCfg.serverUrl) {
+    const invalidUrl = startupCfg.serverUrl;
+    const checkedUrl = validateServerUrl(invalidUrl);
+    if (!checkedUrl.ok) {
+      configStore.update((data) => {
+        data.serverUrl = '';
+      });
+      audit.add({
+        action: 'server-url.invalid',
+        result: 'blocked',
+        params: {
+          url: String(invalidUrl).slice(0, 200),
+          error: checkedUrl.error
+        },
+        source: 'auto'
+      });
+    }
+  }
 
   // 数据目录里的 branding.json / logo.* 可以覆盖打包时的品牌，无需重新构建。
   runtimeBranding = resolveRuntimeBranding({
@@ -1560,18 +1745,56 @@ async function bootstrap() {
     : true;
   allowSystem = cliFlags.safeMode ? false : (cliFlags.allowSystem ? true : configuredSystem);
 
-  networkService = new NetworkService({ dryRun: !allowSystem });
+  // Windows 推荐以普通用户运行主程序，网络/注册表写入交给高权限计划任务。
+  // 计划任务名由 setup-kiosk.ps1 写入 kiosk.json，也可用环境变量临时指定。
+  const helperTask = String(
+    (cfg.system && cfg.system.privilegedHelperTask) ||
+    process.env.KIOSK_PRIVILEGED_HELPER_TASK ||
+    ''
+  ).trim();
+  const privilegedHelper = new PrivilegedHelperClient({
+    taskName: helperTask,
+    dataDir,
+    platform: process.platform
+  });
+  if (process.platform === 'win32') {
+    if (privilegedHelper.enabled) {
+      console.log('[kiosk] 系统操作将通过提权助手任务执行:', helperTask);
+    } else {
+      console.warn('[kiosk] 未配置提权助手：网络/注册表操作需要主程序本身具备管理员权限');
+    }
+  }
+
+  networkService = new NetworkService({ dryRun: !allowSystem, helper: privilegedHelper });
   powerService = new PowerService({ platform: process.platform, dryRun: !allowSystem });
-  edgeSwipeService = new EdgeSwipeService({ platform: process.platform, dryRun: !allowSystem });
+  edgeSwipeService = new EdgeSwipeService({
+    platform: process.platform,
+    dryRun: !allowSystem,
+    helper: privilegedHelper
+  });
   pinGuard = new PinGuard(cfg.security);
 
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
 
+  // 展台不需要下载能力；远程页触发的下载会落到用户目录并可能弹窗，直接拦掉。
+  session.defaultSession.on('will-download', (event, item) => {
+    event.preventDefault();
+    audit?.add({
+      action: 'download.blocked',
+      result: 'blocked',
+      params: { url: String(item.getURL() || '').slice(0, 200) },
+      source: 'kiosk'
+    });
+  });
+
+  startDisplayWakeLock();
+
   setupIpc();
   await createMainWindow();
   startWatchdog();
   recoverPendingNetworkChange();
+  scheduleDailyRestart();
 
   // 分辨率 / 显示器数量变化后重新铺满，避免窗口停在旧尺寸。
   screen.on('display-metrics-changed', scheduleBoundsEnforce);
@@ -1591,7 +1814,7 @@ async function bootstrap() {
 
   // 紧急退出默认关闭；只有显式设置 KIOSK_ALLOW_EMERGENCY_EXIT=1 才注册，
   // 避免现场人员通过快捷键退出展台。
-  if (!allowSystem && process.env.KIOSK_ALLOW_EMERGENCY_EXIT === '1') {
+  if (process.env.KIOSK_ALLOW_EMERGENCY_EXIT === '1') {
     const registered = globalShortcut.register('Control+Shift+Q', () => {
       forcedQuit = true;
       app.quit();
@@ -1610,6 +1833,11 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+
+// 长期运行限制磁盘缓存上限，避免缓存无限增长占满展台机磁盘。
+if (cliFlags.kiosk) {
+  app.commandLine.appendSwitch('disk-cache-size', String(50 * 1024 * 1024));
+}
 
 // 部分老显卡/驱动在长时间 kiosk 下会花屏或崩溃，可用环境变量强制软件渲染。
 if (process.env.KIOSK_DISABLE_GPU === '1') {
@@ -1701,6 +1929,8 @@ if (!gotLock) {
     if (watchdog) clearInterval(watchdog);
     if (foregroundTimer) clearInterval(foregroundTimer);
     if (unresponsiveTimer) clearTimeout(unresponsiveTimer);
+    if (dailyRestartTimer) clearTimeout(dailyRestartTimer);
+    stopDisplayWakeLock();
     clearReconnect();
     try {
       screen.removeListener('display-metrics-changed', scheduleBoundsEnforce);

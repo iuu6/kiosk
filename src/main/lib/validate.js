@@ -78,6 +78,26 @@ function isValidPinFormat(pin) {
 }
 
 /**
+ * 判断两个 http(s) 地址是否属于同一站点。
+ * 同源直接通过；额外允许 http <-> https 的标准端口切换（常见于跳转升级）。
+ * 用于限制展台页面只能停留在配置的服务器站点内。
+ */
+function isSameSiteUrl(a, b) {
+  try {
+    const ua = new URL(a);
+    const ub = new URL(b);
+    const httpOnly = (u) => u.protocol === 'http:' || u.protocol === 'https:';
+    if (!httpOnly(ua) || !httpOnly(ub)) return false;
+    if (ua.origin === ub.origin) return true;
+    // URL 会把默认端口归一化为空字符串，因此 http://host 与 https://host
+    // 在这里端口相同，允许证书升级/跳转；非默认端口必须完全一致。
+    return ua.hostname === ub.hostname && ua.port === ub.port;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 只允许 http/https，禁止内嵌用户名密码与空白/控制字符。
  * @returns {{ok: true, url: string} | {ok: false, error: string}}
  */
@@ -194,6 +214,7 @@ module.exports = {
   isPrivateIPv4,
   sameSubnet,
   isValidPinFormat,
+  isSameSiteUrl,
   validateServerUrl,
   validateNetworkConfig
 };

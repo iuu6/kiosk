@@ -9,6 +9,7 @@ const {
   prefixToMask,
   isPrivateIPv4,
   sameSubnet,
+  isSameSiteUrl,
   validateServerUrl,
   validateNetworkConfig
 } = require('../src/main/lib/validate');
@@ -68,6 +69,17 @@ test('服务器 URL 只允许 http/https 且无内嵌凭据', () => {
   assert.equal(validateServerUrl('   ').ok, false);
   assert.equal(validateServerUrl(null).ok, false);
   assert.equal(validateServerUrl('http://' + 'a'.repeat(2100)).ok, false);
+});
+
+test('展台导航站点判定', () => {
+  assert.equal(isSameSiteUrl('https://kiosk.example.com/a', 'https://kiosk.example.com/b'), true);
+  assert.equal(isSameSiteUrl('http://kiosk.example.com/a', 'https://kiosk.example.com/a'), true);
+  assert.equal(isSameSiteUrl('https://kiosk.example.com:8443/a', 'https://kiosk.example.com/a'), false);
+  assert.equal(isSameSiteUrl('https://www.example.com/a', 'https://kiosk.example.com/a'), false);
+  assert.equal(isSameSiteUrl('https://evil.example.net/a', 'https://kiosk.example.com/a'), false);
+  assert.equal(isSameSiteUrl('file:///etc/passwd', 'https://kiosk.example.com/a'), false);
+  assert.equal(isSameSiteUrl('javascript:alert(1)', 'https://kiosk.example.com/a'), false);
+  assert.equal(isSameSiteUrl('not-a-url', 'https://kiosk.example.com/a'), false);
 });
 
 test('静态网络配置校验', () => {
